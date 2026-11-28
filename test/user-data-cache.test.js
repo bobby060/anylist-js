@@ -179,6 +179,68 @@ describe('user data cache', function() {
 		expect(userDataRequests()).to.have.length(2);
 	});
 
+	it('fetches again when a write lands after a sync started', async function() {
+		anyList._webSocketOpen = true;
+		await anyList.getLists();
+		let release;
+		const writeArrived = new Promise(resolve => {
+			respond = (request, res) => {
+				if (request.url === '/data/shopping-lists/update') {
+					release = () => res.end('');
+					resolve();
+				} else {
+					res.end(fullResponse);
+				}
+			};
+		});
+
+		const write = anyList.client.post('data/shopping-lists/update');
+		await writeArrived;
+		// This sync is answered before the write lands, so it misses the write.
+		await anyList.getLists();
+		release();
+		await write;
+		await anyList.getLists();
+		expect(userDataRequests()).to.have.length(3);
+	});
+
+	it('fetches again after a failed sync', async function() {
+		anyList._webSocketOpen = true;
+		await anyList.getLists();
+		anyList._onWebSocketMessage('refresh-shopping-lists');
+		const succeed = respond;
+		respond = (request, res) => {
+			res.statusCode = 500;
+			res.end();
+		};
+
+		let failed = false;
+		await anyList.getLists().catch(() => {
+			failed = true;
+		});
+		expect(failed).to.equal(true);
+		respond = succeed;
+		await anyList.getLists();
+		expect(userDataRequests()).to.have.length(3);
+	});
+
+	it('reads recipes from the account data without a refresh', async function() {
+		await anyList.getLists();
+		expect((await anyList.getRecipes()).map(r => r.name)).to.deep.equal(['Soup']);
+	});
+
+	it('gives recipes and collections the recipe data id from the first read', async function() {
+		const [recipe] = await anyList.getRecipes(true);
+		expect(recipe.recipeDataId).to.equal('recipe-data');
+		const [collection] = await anyList.getRecipeCollections(true);
+		expect(collection.recipeDataId).to.equal('recipe-data');
+	});
+
+	it('gives a new recipe the recipe data id before any read', async function() {
+		const recipe = await anyList.createRecipe({ name: 'Bread' });
+		expect(recipe.recipeDataId).to.equal('recipe-data');
+	});
+
 	it('leaves its data alone when a collection edit fails', async function() {
 		anyList._webSocketOpen = true;
 		const [collection] = await anyList.getRecipeCollections(true);
