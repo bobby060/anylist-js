@@ -136,6 +136,7 @@ describe('user data cache', function() {
 
 	it('reuses the data while the websocket is open and nothing changed', async function() {
 		anyList._webSocketOpen = true;
+		anyList._lastWebSocketMessage = Date.now();
 		await anyList.getLists();
 		await anyList.getLists();
 		await anyList.getRecipes(true);
@@ -143,8 +144,20 @@ describe('user data cache', function() {
 		expect(userDataRequests()).to.have.length(1);
 	});
 
+	it('fetches again when the websocket has been silent past the heartbeat cutoff', async function() {
+		// After a suspend/resume the socket still reads as open, but the pushes
+		// sent while the process was frozen are lost.
+		anyList._webSocketOpen = true;
+		anyList._lastWebSocketMessage = Date.now();
+		await anyList.getLists();
+		anyList._lastWebSocketMessage = Date.now() - (3 * anyList._heartbeatInterval) - 1;
+		await anyList.getLists();
+		expect(userDataRequests()).to.have.length(2);
+	});
+
 	it('fetches again after a push marks the data stale', async function() {
 		anyList._webSocketOpen = true;
+		anyList._lastWebSocketMessage = Date.now();
 		await anyList.getLists();
 		anyList._onWebSocketMessage('refresh-user-recipe-data');
 		await anyList.getRecipes(true);
@@ -153,6 +166,7 @@ describe('user data cache', function() {
 
 	it('ignores heartbeats', async function() {
 		anyList._webSocketOpen = true;
+		anyList._lastWebSocketMessage = Date.now();
 		await anyList.getLists();
 		anyList._onWebSocketMessage('--heartbeat--');
 		await anyList.getLists();
@@ -161,6 +175,7 @@ describe('user data cache', function() {
 
 	it('fetches again after this client writes', async function() {
 		anyList._webSocketOpen = true;
+		anyList._lastWebSocketMessage = Date.now();
 		await anyList.getLists();
 		await anyList.client.post('data/shopping-lists/update');
 		await anyList.getLists();
@@ -217,6 +232,7 @@ describe('user data cache', function() {
 
 	it('fetches again when a push arrives during a shared request', async function() {
 		anyList._webSocketOpen = true;
+		anyList._lastWebSocketMessage = Date.now();
 		respond = (request, res) => {
 			if (userDataRequests().length === 1) {
 				anyList._onWebSocketMessage('refresh-shopping-lists');
@@ -233,6 +249,7 @@ describe('user data cache', function() {
 
 	it('fetches again when a write lands after a sync started', async function() {
 		anyList._webSocketOpen = true;
+		anyList._lastWebSocketMessage = Date.now();
 		await anyList.getLists();
 		let release;
 		const writeArrived = new Promise(resolve => {
@@ -258,6 +275,7 @@ describe('user data cache', function() {
 
 	it('fetches again after a failed sync', async function() {
 		anyList._webSocketOpen = true;
+		anyList._lastWebSocketMessage = Date.now();
 		await anyList.getLists();
 		anyList._onWebSocketMessage('refresh-shopping-lists');
 		const succeed = respond;
@@ -295,6 +313,7 @@ describe('user data cache', function() {
 
 	it('leaves its data alone when a collection edit fails', async function() {
 		anyList._webSocketOpen = true;
+		anyList._lastWebSocketMessage = Date.now();
 		const [collection] = await anyList.getRecipeCollections(true);
 		respond = (request, res) => {
 			res.statusCode = 500;
